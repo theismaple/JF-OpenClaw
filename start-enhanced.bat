@@ -31,11 +31,11 @@ echo [OK] Dependencies ready
 REM Start Dashboard
 echo [2/3] Starting Web Dashboard...
 start "OpenClaw Dashboard" cmd /k "cd /d "%~dp0" && python openclaw-dashboard.py"
-echo [OK] Dashboard started at http://localhost:18790
+echo [OK] Dashboard started at http://localhost:18793
 
 REM Start Watchdog
 echo [3/3] Starting Watchdog daemon...
-start "OpenClaw Watchdog" cmd /k "cd /d "%~dp0" && python openclaw-watchdog.py"
+start "OpenClaw Watchdog" cmd /k "cd /d "%~dp0" && python -u openclaw-watchdog.py"
 echo [OK] Watchdog started
 
 echo.
@@ -44,7 +44,7 @@ echo     All services started
 echo ==========================================
 echo.
 echo Opening browser...
-start http://localhost:18790
+start http://localhost:18793
 echo.
 echo DO NOT CLOSE THIS WINDOW
 echo It will keep services running.

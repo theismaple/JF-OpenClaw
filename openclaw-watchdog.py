@@ -1,6 +1,10 @@
 """OpenClaw Gateway Watchdog - 进程守护"""
 import subprocess
 import sys
+import io
+# 修复 Windows 控制台 UTF-8 编码问题
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 import os
 import signal
 import time
@@ -55,13 +59,14 @@ class OpenClawWatchdog:
         self._manual_stop_until = 0  # 在此时间之前不自动重启
 
     def _log(self, message: str):
-        """记录日志"""
+        """记录日志 - 同时输出到终端和文件"""
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         log_line = f"[{timestamp}] {message}"
-        print(log_line)
+        print(log_line, flush=True)  # 输出到终端
         try:
             with open(self._log_file, 'a', encoding='utf-8') as f:
                 f.write(log_line + '\n')
+                f.flush()  # 立即写入文件
         except Exception as e:
             print(f"[日志写入失败: {e}]")
 
@@ -307,12 +312,57 @@ class OpenClawWatchdog:
         self._log("✅ Gateway 已停止")
         return True
 
-    def restart_gateway(self) -> bool:
+    def restart_gateway(self, reason: str = "未知原因") -> bool:
         """重启 Gateway"""
         self._log("🔄 正在重启 Gateway...")
         self.stop_gateway()
         time.sleep(2)
-        return self.start_gateway()
+        success = self.start_gateway()
+        
+        # 发送重启通知
+        self._send_restart_notification(reason, success)
+        
+        return success
+
+    def _send_restart_notification(self, reason: str, success: bool):
+        """发送重启通知到 QQBot"""
+        try:
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            status_icon = "✅" if success else "❌"
+            status_text = "成功" if success else "失败"
+
+            # 构建通知消息
+            message = f"""🔄 Gateway 自动重启通知
+时间：{timestamp}
+原因：{reason}
+状态：{status_icon} 重启{status_text}"""
+
+            # 使用 openclaw 完整路径发送
+            openclaw_cmd = os.path.expandvars(r"%APPDATA%\npm\openclaw.cmd")
+            if not os.path.exists(openclaw_cmd):
+                # 尝试使用 npm 直接运行
+                openclaw_cmd = "npx"
+                args = ["openclaw", "message", "send", "--channel", "qqbot",
+                       "--to", "qqbot:c2c:4D135616AD26C602F6B8CEED49D6E9FB",
+                       "--message", message]
+            else:
+                args = ["message", "send", "--channel", "qqbot",
+                       "--to", "qqbot:c2c:4D135616AD26C602F6B8CEED49D6E9FB",
+                       "--message", message]
+
+            cmd = [openclaw_cmd] + args
+
+            # 静默执行，不阻塞 Watchdog
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == 'win32' else 0
+            )
+
+            self._log(f"📱 已发送重启通知")
+        except Exception as e:
+            self._log(f"⚠️ 发送通知失败：{e}")
 
     def monitor(self):
         """监控循环"""
@@ -344,7 +394,7 @@ class OpenClawWatchdog:
                         health_fail_count = 0
                         if self._should_restart():
                             self._log("🔄 自动重启 Gateway...")
-                            self.start_gateway()
+                            self.restart_gateway(reason="进程已退出")
                 else:
                     # HTTP 健康检查
                     if not self._health_check():
@@ -354,7 +404,7 @@ class OpenClawWatchdog:
                             health_fail_count = 0
                             if self._should_restart():
                                 self._log("🔄 自动重启 Gateway...")
-                                self.restart_gateway()
+                                self.restart_gateway(reason="HTTP 无响应（连续 3 次）")
                         else:
                             self._log(f"⚠️ Gateway HTTP 无响应 ({health_fail_count}/3)")
                     else:
