@@ -183,11 +183,12 @@ class OpenClawWatchdog:
         try:
             self._log("🚀 正在启动 OpenClaw Gateway...")
 
-            # 设置代理：外网走代理，飞书直连
-            os.environ['HTTP_PROXY'] = 'http://127.0.0.1:10808'
-            os.environ['HTTPS_PROXY'] = 'http://127.0.0.1:10808'
-            os.environ['NO_PROXY'] = 'localhost,127.0.0.1,open.feishu.cn,*.feishu.cn'
-            self._log("代理设置: HTTP_PROXY=http://127.0.0.1:10808, NO_PROXY=open.feishu.cn")
+            # 代理设置：从环境变量读取，不硬编码
+            http_proxy = os.environ.get('HTTP_PROXY', '')
+            if http_proxy:
+                self._log(f"使用代理: {http_proxy}")
+            else:
+                self._log("使用直连模式")
 
             # 先清理残留进程
             self._cleanup_residual_processes()

@@ -278,10 +278,8 @@ async def get_status():
 async def start_gateway():
     """启动 Gateway"""
     try:
-        # 设置代理：外网走代理，飞书直连
-        os.environ['HTTP_PROXY'] = 'http://127.0.0.1:10808'
-        os.environ['HTTPS_PROXY'] = 'http://127.0.0.1:10808'
-        os.environ['NO_PROXY'] = 'localhost,127.0.0.1,open.feishu.cn,*.feishu.cn'
+        # 代理设置：从环境变量读取，不硬编码（用户需在启动前设置）
+        # 如需代理，在启动脚本中设置: set HTTP_PROXY=http://127.0.0.1:10808
 
         # 检查端口是否被占用
         import socket
