@@ -278,6 +278,11 @@ async def get_status():
 async def start_gateway():
     """启动 Gateway"""
     try:
+        # 设置代理：外网走代理，飞书直连
+        os.environ['HTTP_PROXY'] = 'http://127.0.0.1:10808'
+        os.environ['HTTPS_PROXY'] = 'http://127.0.0.1:10808'
+        os.environ['NO_PROXY'] = 'localhost,127.0.0.1,open.feishu.cn,*.feishu.cn'
+
         # 检查端口是否被占用
         import socket
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -297,30 +302,34 @@ async def start_gateway():
             except:
                 pass
 
-        # 启动 Gateway - 使用 openclaw 命令
+        # 启动 Gateway - 使用直接 node 启动，绕过 openclaw CLI 的 SIGUSR1 问题
         try:
+            node_path = r"D:\Program Files\nodejs\node.exe"
+            openclaw_js = os.path.expandvars(r"%APPDATA%\npm\node_modules\openclaw\dist\index.js")
             process = subprocess.Popen(
-                ["openclaw", "gateway"],
+                [node_path, openclaw_js, "gateway", "--port", "18789"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
             )
 
-        # 等待几秒检查是否真的启动了
-        await asyncio.sleep(3)
+            # 等待几秒检查是否真的启动了
+            await asyncio.sleep(3)
 
-        # 再次检查
-        for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
-            try:
-                cmdline = proc.info.get('cmdline', [])
-                if cmdline:
-                    cmd_str = ' '.join(cmdline)
-                    if 'openclaw' in cmd_str.lower() and 'gateway' in cmd_str.lower():
-                        return {"success": True, "message": "Gateway started", "pid": proc.pid}
-            except:
-                pass
+            # 再次检查
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                try:
+                    cmdline = proc.info.get('cmdline', [])
+                    if cmdline:
+                        cmd_str = ' '.join(cmdline)
+                        if 'openclaw' in cmd_str.lower() and 'gateway' in cmd_str.lower():
+                            return {"success": True, "message": "Gateway started", "pid": proc.pid}
+                except:
+                    pass
 
-        return {"success": False, "error": "Gateway process started but not responding"}
+            return {"success": False, "error": "Gateway process started but not responding"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
     except Exception as e:
         return {"success": False, "error": str(e)}
 

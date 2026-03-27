@@ -86,12 +86,21 @@ class OpenClawWatchdog:
         if self.process and self.process.poll() is None:
             return True
 
-        # 方法2：查找已有的 openclaw gateway 进程
+        # 方法2：查找已有的 openclaw gateway 进程（包括 node 直接启动的）
         for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
             try:
                 cmdline = proc.info.get('cmdline', [])
-                if cmdline and 'openclaw' in ' '.join(cmdline).lower() and 'gateway' in ' '.join(cmdline).lower():
-                    return True
+                if cmdline:
+                    cmd_str = ' '.join(cmdline).lower()
+                    # 检测 openclaw gateway 或 node index.js gateway
+                    if ('openclaw' in cmd_str and 'gateway' in cmd_str) or \
+                       ('node' in cmd_str and 'openclaw' in cmd_str and 'index.js' in cmd_str):
+                        # 更新状态中的 PID
+                        if self.status.pid != proc.pid:
+                            self.status.pid = proc.pid
+                            self.status.running = True
+                            self._save_status()
+                        return True
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 pass
         return False
@@ -169,6 +178,12 @@ class OpenClawWatchdog:
         try:
             self._log("🚀 正在启动 OpenClaw Gateway...")
 
+            # 设置代理：外网走代理，飞书直连
+            os.environ['HTTP_PROXY'] = 'http://127.0.0.1:10808'
+            os.environ['HTTPS_PROXY'] = 'http://127.0.0.1:10808'
+            os.environ['NO_PROXY'] = 'localhost,127.0.0.1,open.feishu.cn,*.feishu.cn'
+            self._log("代理设置: HTTP_PROXY=http://127.0.0.1:10808, NO_PROXY=open.feishu.cn")
+
             # 先清理残留进程
             self._cleanup_residual_processes()
 
@@ -176,8 +191,10 @@ class OpenClawWatchdog:
             self._gateway_log_file = self.openclaw_dir / "gateway.log"
             self._gateway_log_fh = open(self._gateway_log_file, 'a', encoding='utf-8', errors='replace')
 
-            # 启动 Gateway - 使用 openclaw 命令
-            self._log("正在执行命令: openclaw gateway")
+            # 启动 Gateway - 使用直接 node 启动，绕过 openclaw CLI 的 SIGUSR1 问题
+            node_path = r"D:\Program Files\nodejs\node.exe"
+            openclaw_js = os.path.expandvars(r"%APPDATA%\npm\node_modules\openclaw\dist\index.js")
+            self._log(f"正在执行命令: node {openclaw_js} gateway --port 18789")
 
             if sys.platform == 'win32':
                 import subprocess
@@ -185,7 +202,7 @@ class OpenClawWatchdog:
                 startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 
                 self.process = subprocess.Popen(
-                    ["openclaw", "gateway"],
+                    [node_path, openclaw_js, "gateway", "--port", "18789"],
                     stdout=self._gateway_log_fh,
                     stderr=subprocess.STDOUT,
                     startupinfo=startupinfo,
